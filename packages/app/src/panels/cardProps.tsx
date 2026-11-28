@@ -1,6 +1,6 @@
 // Compatibility editor for logic attached to links in older projects.
 import type { Canvas, Link, Project } from "@visink/core";
-import { isPlayerCard, linkId } from "@visink/core";
+import { cardLocalNames, isPlayerCard, linkId } from "@visink/core";
 import { useStore } from "../store";
 import { deleteLink } from "../ops";
 import { TYPE_LABEL } from "../CanvasView";
@@ -11,7 +11,7 @@ export function LinkProps({ link, canvas, canvasKey, project }: { link: Link; ca
   const check = useStore((s) => s.check);
   const { editCanvas, setSelection } = useStore.getState();
   const same = (l: { from: string; to: string; port?: string }) => linkId(l) === linkId(link);
-  const set = (field: "condition" | "action", value: string) =>
+  const set = (field: "condition" | "action" | "input", value: string) =>
     editCanvas((c) => {
       const target = c.links.find(same);
       if (!target) return;
@@ -20,7 +20,7 @@ export function LinkProps({ link, canvas, canvasKey, project }: { link: Link; ca
     });
   const from = canvas.cards.find((c) => c.id === link.from);
   const to = canvas.cards.find((c) => c.id === link.to);
-  const localNames = from?.type === "flow" ? undefined : from?.inputs?.map((input) => input.name);
+  const localNames = from ? cardLocalNames(from) : undefined;
   const label = (c?: Card) => (c ? c.menuText || c.text || TYPE_LABEL[c.type] : "?");
   const toPlayer = !!to && isPlayerCard(project, to);
   const problems = (check?.diagnostics ?? []).filter((d) => d.canvas === canvasKey && d.link && same(d.link as Link));
@@ -50,14 +50,7 @@ export function LinkProps({ link, canvas, canvasKey, project }: { link: Link; ca
       {link.action && (
         <ExprField label="Действие при переходе (~ …), по строке" value={link.action} onChange={(v) => set("action", v)} project={project} extra={localNames} multiline />
       )}
-      {to?.inputs?.length ? <div className="link-args"><div className="field-label">Аргументы входа</div>{to.inputs.map((input) => <ExprField key={input.name} label={`${input.name} · ${input.type}`} hint={`По умолчанию: ${String(input.default)}`} value={link.args?.[input.name] ?? ""} project={project} extra={localNames} onChange={(value) => editCanvas((current) => {
-        const target = current.links.find(same);
-        if (!target) return;
-        const args = { ...(target.args ?? {}) };
-        if (value.trim()) args[input.name] = value;
-        else delete args[input.name];
-        target.args = Object.keys(args).length ? args : undefined;
-      })} />)}</div> : null}
+      <ExprField label="Значение input" hint="Одно выражение. Результат доступен в целевой карточке как {input}" value={link.input ?? ""} project={project} extra={localNames} onChange={(value) => set("input", value)} />
       {!link.condition && !link.action && <div className="field-hint pad">условие — щелчок по входному пину, действие — двойной щелчок по выходному</div>}
       <button
         className="danger"

@@ -1,7 +1,7 @@
 import { draggedItems, variableDrop } from "../treeDrag";
 // редактирование текста на карточке прямо на месте (без отдельного поля ввода)
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { canvasAtPath, withTextSpans, type Card, type TextSpan } from "@visink/core";
+import { canvasAtPath, cardLocalNames, withTextSpans, type Card, type TextSpan } from "@visink/core";
 import { editAtomic, useStore } from "../store";
 import { CodeInput } from "../ui";
 import { RichTextEditor } from "../richText";
@@ -30,7 +30,7 @@ function InlineCondition({ card, placeholder, onClose }: { card: Card; placehold
     if (close) onClose();
   };
   return <div className="inline-condition nodrag nowheel" onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-    <CodeInput value={draft} onChange={setDraft} project={project} extra={card.inputs?.map((input) => input.name)} multiline rows={1} inputRef={input}
+    <CodeInput value={draft} onChange={setDraft} project={project} extra={cardLocalNames(card)} multiline rows={1} inputRef={input}
       className="card-text editing inline-condition-input" placeholder={placeholder} onBlur={(e) => commit(!(e.relatedTarget as HTMLElement | null)?.closest("[data-tree-id]"))}
       onUnhandledKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -121,7 +121,7 @@ export const InlineText = memo(function InlineText({
     onSave={save}
     onFormat={format}
     project={mono ? undefined : useStore.getState().project ?? undefined}
-    localNames={card.inputs?.map((input) => input.name)}
+    localNames={cardLocalNames(card)}
     className={`card-text ${FIELD_CLASS[field]} ${mono ? "mono" : ""}`}
     placeholder={placeholder}
     mode={editOnDoubleClick ? "doubleClick" : "click"}

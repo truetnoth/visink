@@ -55,7 +55,7 @@ interface State {
   buildFs: FolderFs | null;
   activeCanvas: string | null;
   flowPath: FlowPath;
-  view: "canvas" | "logic" | "characters" | "testing" | "stats";
+  view: "canvas" | "logic" | "characters" | "testing" | "stats" | "localization";
   editorOpen: boolean;
   selection: string[];
   /** выделенная стрелка: id ребра "from>to>port" */

@@ -92,19 +92,13 @@ export function ProjectProps({ project }: { project: Project }) {
     <div className="props">
       <div className="props-title">Проект</div>
       <Field label="Название">
-        <Text value={project.settings.name} spans={project.settings.formatting?.name} project={project} onChange={(v, spans = []) => edit((p) => {
-          p.settings.name = v;
-          p.settings.formatting = withTextSpans(p.settings.formatting, "name", spans);
+        <input value={project.settings.name} onChange={(e) => edit((p) => {
+          const value = e.target.value;
+          p.settings.name = value;
+          p.settings.formatting = withTextSpans(p.settings.formatting, "name", []);
           if (p.canvases.main) {
-            p.canvases.main.title = v;
-            p.canvases.main.formatting = withTextSpans(p.canvases.main.formatting, "title", spans);
-          }
-        })} onFormat={(v, spans) => editAtomic((p) => {
-          p.settings.name = v;
-          p.settings.formatting = withTextSpans(p.settings.formatting, "name", spans);
-          if (p.canvases.main) {
-            p.canvases.main.title = v;
-            p.canvases.main.formatting = withTextSpans(p.canvases.main.formatting, "title", spans);
+            p.canvases.main.title = value;
+            p.canvases.main.formatting = withTextSpans(p.canvases.main.formatting, "title", []);
           }
         })} />
       </Field>

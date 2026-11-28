@@ -1,5 +1,5 @@
 import type { Canvas, Project } from "@visink/core";
-import { namespaceError, namespaceName, qualifiedName } from "@visink/core";
+import { cardLocalNames, namespaceError, namespaceName, qualifiedName, renameLocalizationKey } from "@visink/core";
 import { rewriteCardExpression } from "./cardEditing";
 import { mentions, replaceIdent } from "./ops";
 
@@ -8,7 +8,7 @@ function mapExpressions(project: Project, transform: (text: string, owner?: stri
   for (const f of project.variables.functions) f.body = transform(f.body, f.owner, f.params);
   const visit = (canvas: Canvas) => {
     for (const c of canvas.cards) {
-      const locals = c.inputs?.map((input) => input.name);
+      const locals = cardLocalNames(c);
       const rewrite = (text: string) => transform(text, undefined, locals);
       if (c.condition) c.condition = rewrite(c.condition);
       if (c.action) c.action = rewrite(c.action);
@@ -20,10 +20,11 @@ function mapExpressions(project: Project, transform: (text: string, owner?: stri
       if (c.flow) visit(c.flow);
     }
     for (const l of canvas.links) {
-      const locals = canvas.cards.find((card) => card.id === l.from && card.type !== "flow")?.inputs?.map((input) => input.name);
+      const locals = canvas.cards.find((card) => card.id === l.from && card.type !== "flow") ? cardLocalNames(canvas.cards.find((card) => card.id === l.from && card.type !== "flow")!) : undefined;
       const rewrite = (text: string) => transform(text, undefined, locals);
       if (l.condition) l.condition = rewrite(l.condition);
       if (l.action) l.action = rewrite(l.action);
+      if (l.input) l.input = rewrite(l.input);
       for (const [key, value] of Object.entries(l.args ?? {})) l.args![key] = rewrite(value);
     }
   };
@@ -91,5 +92,6 @@ function moveMember(project: Project, kind: "var" | "func", name: string, from: 
     if (from && owner === from && !params.includes(name)) out = replaceIdent(out, name, nextName);
     return out;
   });
+  renameLocalizationKey(project, `${kind === "var" ? "variable" : "function"}.${from ?? "global"}.${name}.description`, `${kind === "var" ? "variable" : "function"}.${to ?? "global"}.${name}.description`);
   variable.owner = to;
 }

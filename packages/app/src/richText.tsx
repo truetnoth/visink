@@ -205,6 +205,7 @@ export function RichTextEditor({
   if (!id.current) id.current = Date.now() + Math.random();
   const clickAt = useRef<{ x: number; y: number } | null>(null);
   const draft = useRef({ text, spans: normalizeSpans(spans, text.length) });
+  const committed = useRef<{ baseText: string; baseSpans?: TextSpan[]; text: string; spans: TextSpan[] } | null>(null);
   const range = useRef({ start: 0, end: 0 });
   const cancelled = useRef(false);
   const composing = useRef(false);
@@ -325,7 +326,9 @@ export function RichTextEditor({
   const start = () => {
     if (locked) return;
     cancelled.current = false;
-    draft.current = { text, spans: normalizeSpans(spans, text.length) };
+    const current = committed.current;
+    const currentText = current?.text ?? text;
+    draft.current = { text: currentText, spans: normalizeSpans(current?.spans ?? spans, currentText.length) };
     setEditing(true);
   };
   const applyCommand = (command: RichTextCommand) => {
@@ -350,6 +353,7 @@ export function RichTextEditor({
       range.current = { start: wrapped.start, end: wrapped.end };
     }
     draft.current = { text: nextText, spans: nextSpans };
+    committed.current = { baseText: text, baseSpans: spans, text: nextText, spans: nextSpans };
     onFormat(nextText, nextSpans);
     const selection = range.current;
     root.focus();
@@ -362,6 +366,12 @@ export function RichTextEditor({
     clickAt.current = null;
     start();
   }, [startRequest]);
+  useLayoutEffect(() => {
+    if (committed.current && (text !== committed.current.baseText || spans !== committed.current.baseSpans)) committed.current = null;
+  }, [text, spans]);
+  const shown = !editing && committed.current && text === committed.current.baseText && spans === committed.current.baseSpans
+    ? committed.current
+    : { text, spans };
   useLayoutEffect(() => {
     const root = ref.current;
     if (!editing || !root) return;
@@ -383,6 +393,11 @@ export function RichTextEditor({
     wasEditing.current = true;
     activate();
   }, [editing]);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (editing || !root) return;
+    renderDraft(root, textSegments(shown.text, shown.spans, project, localNames));
+  }, [editing, shown.text, shown.spans, project, localNames]);
   useEffect(() => {
     if (!editing) { wasEditing.current = false; return; }
     const change = () => { if (!composing.current) activate(); };
@@ -405,13 +420,23 @@ export function RichTextEditor({
     if (!cellClick) return;
     const cell = ref.current?.closest<HTMLElement>(".card-cell");
     if (!cell) return;
+    const down = (event: PointerEvent) => {
+      if (locked || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.target !== cell) return;
+      event.preventDefault();
+      clickAt.current = { x: event.clientX, y: event.clientY };
+      start();
+    };
     const click = (event: MouseEvent) => {
       if (locked || event.shiftKey || event.metaKey || event.ctrlKey || event.target !== cell) return;
       clickAt.current = { x: event.clientX, y: event.clientY };
       if (editing) ref.current?.focus(); else start();
     };
+    cell.addEventListener("pointerdown", down);
     cell.addEventListener("click", click);
-    return () => cell.removeEventListener("click", click);
+    return () => {
+      cell.removeEventListener("pointerdown", down);
+      cell.removeEventListener("click", click);
+    };
   }, [cellClick, editing, locked]);
   useEffect(() => () => {
     if (useActiveEditor.getState().active?.id === id.current) useActiveEditor.setState({ active: null });
@@ -421,38 +446,76 @@ export function RichTextEditor({
     if (relatedTarget?.closest(".rich-text-toolbar")) return;
     composing.current = false;
     closeSuggestions();
+    if (!cancelled.current) {
+      const next = multiline ? draft.current.text : draft.current.text.replace(/\n+$/, "");
+      const nextSpans = normalizeSpans(draft.current.spans, next.length);
+      const accepted = committed.current && text === committed.current.baseText && spans === committed.current.baseSpans ? committed.current : null;
+      const previousText = accepted?.text ?? text;
+      const previousSpans = accepted?.spans ?? spans;
+      draft.current = { text: next, spans: nextSpans };
+      committed.current = { baseText: text, baseSpans: spans, text: next, spans: nextSpans };
+      if (next !== previousText || JSON.stringify(nextSpans) !== JSON.stringify(normalizeSpans(previousSpans, previousText.length))) onSave(next, nextSpans);
+    }
     setEditing(false);
     if (useActiveEditor.getState().active?.id === id.current) useActiveEditor.setState({ active: null });
-    if (cancelled.current) { cancelled.current = false; return; }
-    const next = multiline ? draft.current.text : draft.current.text.replace(/\n+$/, "");
-    const nextSpans = normalizeSpans(draft.current.spans, next.length);
-    if (next !== text || JSON.stringify(nextSpans) !== JSON.stringify(normalizeSpans(spans, text.length))) onSave(next, nextSpans);
+    if (cancelled.current) cancelled.current = false;
   };
   return <div className={`rich-text-field ${showLocalToolbar && editing ? "with-toolbar" : ""}`}>
     {showLocalToolbar && rich && editing && <RichTextToolbar local />}
-    {editing ? <div
-      key="edit"
+    <div
       ref={ref}
-      className={`${className} editing nodrag nowheel`}
-      contentEditable
+      className={`${className} ${editing ? "editing nodrag nowheel" : shown.text ? "" : "empty"}`}
+      contentEditable={editing || undefined}
       suppressContentEditableWarning
-      role="textbox"
-      aria-multiline={multiline}
-      spellCheck
+      role={editing ? "textbox" : undefined}
+      aria-multiline={editing ? multiline : undefined}
+      spellCheck={editing || undefined}
       data-placeholder={placeholder}
       aria-label={ariaLabel}
-      onFocus={activate}
-      onBlur={(event) => commit(event.relatedTarget as HTMLElement | null)}
-      onInput={(event) => readInput(event.currentTarget)}
+      title={editing ? undefined : shown.text || placeholder}
+      tabIndex={editing || locked ? undefined : 0}
+      onFocus={editing ? activate : undefined}
+      onBlur={editing ? (event) => commit(event.relatedTarget as HTMLElement | null) : undefined}
+      onInput={(event) => { if (editing) readInput(event.currentTarget); }}
       onPaste={(event) => {
+        if (!editing) return;
         event.preventDefault();
         const text = event.clipboardData.getData("text/plain");
         if (text) insertText(text);
       }}
-      onCompositionStart={() => { composing.current = true; }}
-      onCompositionEnd={(event) => { composing.current = false; readInput(event.currentTarget); }}
-      onSelect={activate}
+      onCompositionStart={() => { if (editing) composing.current = true; }}
+      onCompositionEnd={(event) => { if (editing) { composing.current = false; readInput(event.currentTarget); } }}
+      onSelect={editing ? activate : undefined}
+      onPointerDown={(event) => {
+        if (editing || locked || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || mode !== "click" && event.detail < 2) return;
+        event.preventDefault();
+        clickAt.current = { x: event.clientX, y: event.clientY };
+        start();
+      }}
+      onClick={(event) => {
+        if (editing || locked || mode !== "click" || event.shiftKey || event.metaKey || event.ctrlKey) return;
+        clickAt.current = { x: event.clientX, y: event.clientY };
+        start();
+      }}
+      onDoubleClick={(event) => {
+        if (editing) {
+          if (!openFlow) event.stopPropagation();
+          return;
+        }
+        if (locked || mode !== "doubleClick") return;
+        event.stopPropagation();
+        clickAt.current = { x: event.clientX, y: event.clientY };
+        start();
+      }}
       onKeyDown={(event) => {
+        if (!editing) {
+          if (locked || event.key !== "Enter") return;
+          event.preventDefault();
+          event.stopPropagation();
+          clickAt.current = null;
+          start();
+          return;
+        }
         event.stopPropagation();
         if (event.nativeEvent.isComposing || composing.current) return;
         const mark = rich && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey ? MARK_SHORTCUTS[event.code] : undefined;
@@ -489,34 +552,7 @@ export function RichTextEditor({
           event.currentTarget.blur();
         }
       }}
-      onDoubleClick={(event) => { if (!openFlow) event.stopPropagation(); }}
     />
-      : <div
-        key="view"
-        ref={ref}
-        className={`${className} ${text ? "" : "empty"}`}
-        title={text || placeholder}
-        aria-label={ariaLabel}
-        tabIndex={locked ? undefined : 0}
-        onClick={(event) => {
-          if (locked || mode !== "click" || event.shiftKey || event.metaKey || event.ctrlKey) return;
-          clickAt.current = { x: event.clientX, y: event.clientY };
-          start();
-        }}
-        onDoubleClick={(event) => {
-          if (locked || mode !== "doubleClick") return;
-          event.stopPropagation();
-          clickAt.current = { x: event.clientX, y: event.clientY };
-          start();
-        }}
-        onKeyDown={(event) => {
-          if (locked || event.key !== "Enter") return;
-          event.preventDefault();
-          event.stopPropagation();
-          clickAt.current = null;
-          start();
-        }}
-      ><RichTextView text={text} spans={spans} project={project} localNames={localNames} />{!text && placeholder}</div>}
     {editing && completion && ref.current && <Popup anchor={ref.current} onClose={closeSuggestions}>
       {completion.result.items.map((item, index) => <OptionRow key={item.insert} option={{ value: item.insert, label: item.label, hint: item.hint }}
         active={index === activeSuggestion} selected={false} onHover={() => setActiveSuggestion(index)} onPick={() => pickSuggestion(item)} />)}

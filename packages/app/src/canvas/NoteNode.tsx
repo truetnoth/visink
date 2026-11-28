@@ -8,7 +8,6 @@ import { RichTextEditor } from "../richText";
 import type { NoteData } from "./constants";
 
 export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<Node<NoteData>>) {
-  const [hovered, setHovered] = useState(false);
   const [resizing, setResizing] = useState(false);
   const editCanvas = useStore((s) => s.editCanvas);
   const save = (text: string, spans: TextSpan[]) => editCanvas((canvas) => {
@@ -28,9 +27,9 @@ export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<Nod
     }
   });
   return (
-    <div className={`note ${selected ? "selected" : ""}`} style={{ ["--note-color" as string]: data.color }} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div className={`note ${selected ? "selected" : ""}`} style={{ ["--note-color" as string]: data.color }}>
       <NodeResizer
-        isVisible={selected || hovered || resizing}
+        isVisible={selected || resizing}
         minWidth={120}
         minHeight={100}
         lineClassName="card-resize-line"

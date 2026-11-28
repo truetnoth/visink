@@ -1,4 +1,4 @@
-import { flowCards, isValidInkName, rebaseSpans, syncEntries, withTextSpans, type Card, type Project } from '@visink/core';
+import { cardLocalNames, flowCards, isValidInkName, rebaseSpans, syncEntries, withTextSpans, type Card, type Project } from '@visink/core';
 import { mapStoryText } from '@visink/compiler';
 
 export function rewriteCardExpression(
@@ -12,7 +12,7 @@ export function rewriteCardExpression(
   let current = text;
   let spans = card.formatting?.[field];
   const updated = mapStoryText(project, text, transform, {
-    localNames: card.inputs?.map((input) => input.name),
+    localNames: cardLocalNames(card),
     onReplace: spans?.length ? ({ start, end }, replacement) => {
       const offset = current.length - text.length;
       const next = current.slice(0, start + offset) + replacement + current.slice(end + offset);

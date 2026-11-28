@@ -330,6 +330,8 @@ button.link:hover { color: var(--text); }
 
 .rich-text-field { min-width: 0; }
 .rich-text-field > [contenteditable] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich-text-field > .card-text { overflow-wrap: anywhere; }
+.rich-text-field > .empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
 .rich-text-field > [contenteditable]:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
 .rich-prose-input { min-height: 28px; padding: 5px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel-2); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .rich-prose-input.empty { color: var(--muted); }
@@ -347,9 +349,6 @@ button.link:hover { color: var(--text); }
 .ink-expression { padding: 0 2px; border-radius: 3px; color: var(--accent); background: var(--accent-soft); }
 .note > .rich-text-field { flex: 1; min-height: 0; display: flex; }
 .note-text.editing { outline: none; cursor: text; }
-.card-inputs { display: grid; gap: 6px; margin-bottom: 8px; }
-.card-input-row { display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
-.link-args { display: grid; gap: 8px; }
 
 /* текст карточки: правка на месте без скачков */
 .card { width: 100%; }
@@ -472,13 +471,9 @@ button.link:hover { color: var(--text); }
 .logic-card-head { display: flex; align-items: center; gap: 8px; }
 .logic-card-head > input[type="checkbox"] { flex: none; }
 .functions-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
-.characters-screen { flex: 1; min-height: 0; width: calc(100% - 44px); max-width: 1120px; margin: 18px auto 36px; display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); overflow: auto; container-type: inline-size; }
-.character-settings { overflow: auto; padding: 16px; background: var(--panel); border-right: 1px solid var(--border); }
-.character-logic { min-width: 0; padding-top: 16px; }
-@container (max-width: 720px) {
-  .character-settings { grid-column: 1 / -1; overflow: visible; border-right: none; border-bottom: 1px solid var(--border); }
-  .character-logic { grid-column: 1 / -1; overflow: visible; padding-inline: 16px; }
-}
+.characters-content { container-type: inline-size; }
+.character-settings { overflow: visible; }
+.character-logic { min-width: 0; }
 
 /* дерево проекта */
 .tree-root { width: 100%; text-align: left; margin-bottom: 5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
@@ -547,11 +542,12 @@ button.link:hover { color: var(--text); }
 /* подсказки */
 .tooltip { position: fixed; z-index: 3000; pointer-events: none; padding: 5px 8px; border-radius: 5px; background: #1f2328; color: #fff; box-shadow: 0 2px 8px #0004; font-size: 12px; line-height: 1.3; text-align: center; white-space: nowrap; }
 
-.stats-content { max-width: 560px; }
-.stats-list { margin: 0 0 16px; border-top: 1px solid var(--border); }
-.stats-list > div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 4px; border-bottom: 1px solid var(--border); }
-.stats-list dt { color: var(--muted); }
-.stats-list dd { margin: 0; font-family: var(--mono); }
+.stats-content { max-width: 1000px; }
+.stats-list { margin: 0 0 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--border); }
+.stats-list > div { padding: 10px 12px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
+.stats-list > div:nth-child(4n) { border-right: 0; }
+.stats-list dt { color: var(--muted); font-size: 11px; }
+.stats-list dd { margin: 2px 0 0; font-family: var(--mono); font-size: 18px; }
 
 /* встроенный прогон истории */
 .testing-screen { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
@@ -574,9 +570,11 @@ button.link:hover { color: var(--text); }
 
 @media (max-width: 900px) {
   .view-switcher button { padding: 4px 7px; font-size: 12px; }
-  .characters-screen { grid-template-columns: 250px minmax(0, 1fr); }
   .testing-screen { grid-template-columns: minmax(0, 1fr) 240px; }
   .testing-toolbar { align-items: flex-start; flex-direction: column; }
+  .stats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats-list > div:nth-child(4n) { border-right: 1px solid var(--border); }
+  .stats-list > div:nth-child(2n) { border-right: 0; }
 }
 
 .tree-type-icon { flex: none; color: var(--muted); }
@@ -624,8 +622,7 @@ button.link:hover { color: var(--text); }
 .column-resizer:hover, .column-resizer:focus-visible { background: var(--accent); outline: none; }
 .column-resizer:active { background: var(--accent); }
 .logic-card:focus-within { border-color: var(--accent); }
-.characters-screen { display: block; max-width: 1000px; width: calc(100% - 32px); margin: 16px auto; overflow: auto; }
-.character-settings { padding: 0; border: none; background: none; overflow: visible; }
+.character-settings { padding: 0; border: none; background: none; }
 .character-logic { padding: 0; overflow: visible; }
 .entity-title { margin: 0 0 12px; font-size: 20px; cursor: text; }
 .entity-title-input { margin-bottom: 12px; font-size: 20px; font-weight: 600; }
@@ -663,3 +660,20 @@ button.link:hover { color: var(--text); }
 
 .about-logo { display: block; width: 180px; height: auto; margin: 0; border-radius: 6px; }
 .about-version { margin-top: 16px; text-align: right; font-size: 11px; }
+
+.localization-locale { width: min(320px, 45%); }
+.locale-picker { height: 34px; }
+.localization-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.localization-tools input { max-width: 520px; }
+.localization-tools .muted { white-space: nowrap; }
+.localization-table { min-width: 800px; }
+.localization-table td { vertical-align: top; overflow: visible; }
+.localization-table td:nth-child(3) { vertical-align: middle; }
+.localization-table textarea { display: block; min-height: 48px; resize: vertical; line-height: 1.45; }
+.localization-table textarea[readonly] { color: var(--muted); background: color-mix(in srgb, var(--field) 70%, var(--panel)); }
+.localization-key { margin-top: 4px; color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.localization-export-note { margin-top: 12px; line-height: 1.5; }
+@media (max-width: 700px) {
+  .localization-screen .screen-title { align-items: flex-start; flex-direction: column; }
+  .localization-locale { width: 100%; }
+}

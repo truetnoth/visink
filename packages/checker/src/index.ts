@@ -135,7 +135,7 @@ const KNOWN = new Set([
  * extra — локальные имена (параметры функции), owner — область функции персонажа.
  */
 export function unknownIdentifiers(expr: string, project: Project, extra: string[] = [], owner?: string): string[] {
-  const known = new Set([...KNOWN, ...extra]);
+  const known = new Set([...KNOWN, "input", ...extra]);
   for (const item of [...project.variables.functions, ...project.variables.vars, ...project.variables.lists]) {
     if (item.owner) {
       known.add(qualifiedName(project, item));

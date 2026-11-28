@@ -12,7 +12,7 @@ import { unknownIdentifiers } from "@visink/checker";
 import { EntityProps } from "./Panels";
 import { logicalName, renameVariable } from "./ops";
 import { editAtomic, useStore } from "./store";
-import { useTableColumns } from "./tableColumns";
+import { DataTable } from "./DataTable";
 import { CodeInput, Combobox, Select } from "./ui";
 import { projectStats } from "./stats";
 
@@ -58,7 +58,6 @@ function VariablesTable({ project, owner }: { project: Project; owner?: string }
   const [error, setError] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const entityScope = project.entities.some((e) => e.id === owner);
-  const columns = useTableColumns(entityScope ? "entity" : "global");
   const vars = project.variables.vars.filter((v) => v.owner === owner);
   const groups = [...new Set(project.variables.vars.map((v) => v.group).filter((x): x is string => !!x))].sort();
   const all = vars.length > 0 && vars.every((v) => checked.has(logicalName(v)));
@@ -87,10 +86,10 @@ function VariablesTable({ project, owner }: { project: Project; owner?: string }
         {checked.size > 0 && <button className="danger" onClick={() => remove(vars.filter((v) => checked.has(logicalName(v))))}><Trash2 size={14} /> Удалить выбранные ({checked.size})</button>}
       </div>
       {error && <div className="bad" role="alert">{error}</div>}
-      {vars.length > 0 && <div className="table-scroll" ref={columns.container}>
-        <table className="logic-table"><colgroup>{columns.widths.map((width, i) => <col key={i} style={{ width: `${width * 100}%` }} />)}</colgroup>
-          <thead><tr><th><input type="checkbox" aria-label="Выбрать все переменные" checked={all} onChange={(e) => setChecked(e.target.checked ? new Set(vars.map(logicalName)) : new Set())} />{columns.handle(0, "Выбор")}</th>{[entityScope ? "Группа" : "Набор", "Имя", "Описание", "Тип", "По умолчанию", "Удаление"].map((label, i) => <th key={label}>{i < 5 ? label : ""}{i < 5 ? columns.handle(i + 1, label) : null}</th>)}</tr></thead>
-          <tbody>
+      {vars.length > 0 && <DataTable scope={entityScope ? "entity" : "global"} headerLabels={["Выбор", entityScope ? "Группа" : "Набор", "Имя", "Описание", "Тип", "По умолчанию", "Удаление"]} headers={[
+        <input type="checkbox" aria-label="Выбрать все переменные" checked={all} onChange={(e) => setChecked(e.target.checked ? new Set(vars.map(logicalName)) : new Set())} />,
+        entityScope ? "Группа" : "Набор", "Имя", "Описание", "Тип", "По умолчанию", "",
+      ]}>
             {vars.map((v) => {
               const id = logicalName(v);
               const entity = project.entities.find((e) => e.id === v.owner);
@@ -107,9 +106,7 @@ function VariablesTable({ project, owner }: { project: Project; owner?: string }
                 <td><button className="row-delete" title="Удалить" onClick={() => remove([v])}><Trash2 size={14} /></button></td>
               </tr>;
             })}
-          </tbody>
-        </table>
-      </div>}
+      </DataTable>}
     </section>
   );
 }
@@ -213,7 +210,7 @@ export function CharactersScreen() {
   const id = useStore((s) => s.selectedEntity);
   const entity = project.entities.find((e) => e.id === id) ?? project.entities[0];
   if (!entity) return <div className="empty-state">Создайте сущность в дереве проекта</div>;
-  return <div className="characters-screen"><aside className="character-settings"><EntityProps key={entity.id} entity={entity} project={project} /></aside><div className="character-logic"><LogicWorkspace key={entity.id} owner={entity.id} /></div></div>;
+  return <div className="screen-scroll"><div className="screen-content characters-content"><aside className="character-settings"><EntityProps key={entity.id} entity={entity} project={project} /></aside><div className="character-logic"><LogicWorkspace key={entity.id} owner={entity.id} /></div></div></div>;
 }
 
 export function StatsScreen() {

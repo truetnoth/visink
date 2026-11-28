@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChevronRight } from "lucide-react";
-import type { Card, CardType, Project } from "@visink/core";
+import { cardLocalNames, type Card, type CardType, type Project } from "@visink/core";
 import { CodeInput } from "../ui";
 
 export type MenuItem = { label: string; color?: string; icon: LucideIcon; type?: CardType | "note"; init?: Partial<Card>; run?: () => void; children?: MenuItem[] };
@@ -48,7 +48,7 @@ export function PinEditor({ card, field, project, onCommit, onClose }: { card: C
     }
   }}>
     <div className="pin-editor-title">{title}</div>
-    <CodeInput value={value} onChange={setValue} project={project} extra={card.inputs?.map((input) => input.name)} multiline={field === "action"} rows={3} placeholder={field === "condition" ? "например: trust > 0" : "по строке, тильда не нужна"} />
+    <CodeInput value={value} onChange={setValue} project={project} extra={cardLocalNames(card)} multiline={field === "action"} rows={3} placeholder={field === "condition" ? "например: trust > 0" : "по строке, тильда не нужна"} />
     <div className="pin-editor-actions"><button onClick={onClose}>Отмена</button><button className="primary" onClick={() => onCommit(value)}>ОК</button></div>
   </div>;
 }

@@ -75,6 +75,8 @@ export interface Link {
   condition?: string;
   /** ink-логика при переходе по стрелке, строки `~ ...` */
   action?: string;
+  /** значение неявного входа input, вычисляется в scope источника */
+  input?: string;
   /** выражения аргументов в scope источника; отсутствующие получают default */
   args?: Record<string, string>;
 }
@@ -227,10 +229,25 @@ export interface ProjectSettings {
   languages: string[];
 }
 
+export type LocalizationStatus = "draft" | "ready";
+
+export interface LocalizationValue {
+  text: string;
+  status: LocalizationStatus;
+  comment?: string;
+}
+
+export interface ProjectLocalization {
+  sourceLocale: string;
+  /** locale → stable text key → translation */
+  translations: Record<string, Record<string, LocalizationValue>>;
+}
+
 export interface Project {
   settings: ProjectSettings;
   entities: Entity[];
   variables: Variables;
+  localization?: ProjectLocalization;
   /** ключ — id холста */
   canvases: Record<string, Canvas>;
 }

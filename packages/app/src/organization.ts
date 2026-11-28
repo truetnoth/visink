@@ -1,4 +1,4 @@
-import { canvasAtPath, flowCards, syncEntries, isBoundaryCard, type Project, type Canvas, type Card, type FolderSection } from '@visink/core';
+import { canvasAtPath, flowCards, syncEntries, isBoundaryCard, renameLocalizationKey, renameCardLocalization, type Project, type Canvas, type Card, type FolderSection } from '@visink/core';
 import { moveVariable, moveFunction } from './namespaceOps';
 import { replaceIdent, deleteCards } from './ops';
 
@@ -188,8 +188,17 @@ export function moveCards(p: Project, sourceKey: string, sourcePath: string[], i
     c.links.forEach((l) => { l.from = mapId(l.from); l.to = mapId(l.to); });
     c.layout = Object.fromEntries(Object.entries(c.layout).map(([id, pos]) => [mapId(id), pos]));
     c.groups.forEach((g) => { g.cards = g.cards.map(mapId); });
-    for (const note of c.notes) if (!sameRoot) note.id = allocate(note.id);
-    for (const card of c.cards) { card.id = mapId(card.id); if (card.flow) remapCanvas(card.flow); }
+    for (const note of c.notes) if (!sameRoot) {
+      const oldId = note.id;
+      note.id = allocate(oldId);
+      renameLocalizationKey(p, `${c.legacyId ?? c.id}.note.${oldId}.text`, `${c.legacyId ?? c.id}.note.${note.id}.text`);
+    }
+    for (const card of c.cards) {
+      const oldId = card.id;
+      renameCardLocalization(p, c, card, `${c.legacyId ?? c.id}.${mapId(oldId)}`);
+      card.id = mapId(oldId);
+      if (card.flow) remapCanvas(card.flow);
+    }
     c.entries = syncEntries(c).entries;
   };
   const links = source.links.filter((l) => selected.has(l.from) && selected.has(l.to));
@@ -205,6 +214,7 @@ export function moveCards(p: Project, sourceKey: string, sourcePath: string[], i
   const result: string[] = [];
   for (const card of moving) {
     const oldId = card.id; const at = source.layout[oldId] ?? { x: 0, y: 0 };
+    renameCardLocalization(p, source, card, `${target.legacyId ?? target.id}.${mapId(oldId)}`);
     card.id = mapId(oldId); result.push(card.id);
     if (card.flow) remapCanvas(card.flow);
     target.cards.push(card); target.layout[card.id] = { ...at, x: at.x - minX + maxX + 360 };

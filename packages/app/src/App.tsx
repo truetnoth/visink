@@ -3,7 +3,7 @@ import appPackage from "../package.json";
 import { draggedItems, endTreeDrag } from "./treeDrag";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, BarChart3, ChevronRight, CircleHelp, FilePlus, FolderOpen, GitBranch, PanelLeft, Play, Redo2, Save, Settings as SettingsIcon, Undo2, Users, Variable, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, ChevronRight, CircleHelp, FilePlus, FolderOpen, GitBranch, Languages, PanelLeft, Play, Redo2, Save, Settings as SettingsIcon, Undo2, Users, Variable, X } from "lucide-react";
 import { useStore as useZustand } from "zustand";
 import { canvasAtPath } from "@visink/core";
 import { CanvasView, isTyping, TYPE_LABEL } from "./CanvasView";
@@ -21,6 +21,7 @@ const LogicScreen = lazy(() => import("./Screens").then((m) => ({ default: m.Log
 const CharactersScreen = lazy(() => import("./Screens").then((m) => ({ default: m.CharactersScreen })));
 const TestingScreen = lazy(() => import("./Screens").then((m) => ({ default: m.TestingScreen })));
 const StatsScreen = lazy(() => import("./Screens").then((m) => ({ default: m.StatsScreen })));
+const LocalizationScreen = lazy(() => import("./LocalizationScreen").then((m) => ({ default: m.LocalizationScreen })));
 
 type Panels = ReturnType<typeof usePanelSizes>;
 const isError = (text: string) => /^(Ошибка|Не удалось)/.test(text);
@@ -44,7 +45,7 @@ function ViewSwitcher() {
   const key = useStore((s) => s.activeCanvas);
   const flowPath = useStore((s) => s.flowPath);
   const root = project && key ? project.canvases[key] : null;
-  const previousView = useRef<"canvas" | "logic" | "characters">("canvas");
+  const previousView = useRef<"canvas" | "logic" | "characters" | "localization">("canvas");
   if (view !== "testing" && view !== "stats") previousView.current = view;
   return <nav className="view-switcher" aria-label="Режим работы">
     <button className={`testing-toggle ${view === "testing" ? "on" : ""}`} aria-pressed={view === "testing"} onClick={() => useStore.getState().setView(view === "testing" ? previousView.current : "testing")}><Play size={15} />Тестирование</button>
@@ -86,7 +87,8 @@ function Toolbar({ panels, onAbout, onSettings }: { panels: Panels; onAbout: () 
       <Status text={status} />
       {project && <IconButton icon={PanelLeft} className={`toggle ${panels.sizes.showLeft ? "on" : ""}`} label={`${panels.sizes.showLeft ? "Скрыть" : "Показать"} дерево проекта (Ctrl+[)`} onClick={() => panels.toggle("showLeft")} />}
       <IconButton icon={SettingsIcon} label="Настройки" onClick={onSettings} />
-      <IconButton icon={CircleHelp} label="О программе и горячие клавиши" onClick={onAbout} />
+      {project && <IconButton icon={Languages} label="Локализация" onClick={() => useStore.getState().setView("localization")} />}
+      <IconButton icon={CircleHelp} label="О программе" onClick={onAbout} />
       {project && <IconButton icon={BarChart3} label="Статистика проекта" onClick={() => useStore.getState().setView("stats")} />}
     </header>
   );
@@ -255,6 +257,7 @@ export function App() {
           {view === "characters" && <Suspense fallback={<div className="empty-state">Загрузка…</div>}><CharactersScreen /></Suspense>}
           {view === "testing" && <Suspense fallback={<div className="empty-state">Загрузка…</div>}><TestingScreen /></Suspense>}
           {view === "stats" && <Suspense fallback={<div className="empty-state">Загрузка…</div>}><StatsScreen /></Suspense>}
+          {view === "localization" && <Suspense fallback={<div className="empty-state">Загрузка…</div>}><LocalizationScreen /></Suspense>}
           {view === "canvas" && <BottomPanel open={sizes.showDock} onToggle={(open) => toggle("showDock", open)} splitter={<Splitter direction="row" onDrag={drag((o, d) => ({ dock: o.dock - d }))} onReset={() => reset("dock")} />} />}
         </main>
       </div>

@@ -19,10 +19,10 @@ describe("сборка демо-проекта", () => {
 
   it("сохраняет разную семантику явных once, sticky и fallback", () => {
     const ink = result.build.files.get("advisor.ink")!;
-    expect(ink).toContain("* [Спросить про архив.] -> a3");
-    expect(ink).toContain("+ [Уйти.] -> a5");
+    expect(ink).toContain("* [Спросить про архив. # id: advisor.a3.menuText] -> a3");
+    expect(ink).toContain("+ [Уйти. # id: advisor.a5.menuText] -> a5");
     expect(ink).toContain("* -> a12");
-    expect(ink.indexOf("* -> a12")).toBeGreaterThan(ink.indexOf("+ [Уйти.] -> a5"));
+    expect(ink.indexOf("* -> a12")).toBeGreaterThan(ink.indexOf("+ [Уйти. # id: advisor.a5.menuText] -> a5"));
   });
 
   it("проходится от точки входа", () => {
@@ -1043,5 +1043,154 @@ describe("локальные входы карточек", () => {
     const result = checkProject(project);
     expect(result.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
     expect(new Story(result.storyJson!).ContinueMaximally()).toBe("Источник 3\nЦель 7\n");
+  });
+});
+
+
+describe("неявный input на входящей стрелке", () => {
+  it("вычисляет check() один раз и отдаёт один результат в меню и тело", () => {
+    const p = createProject("implicit-input");
+    p.variables.vars.push({ name: "rolls", type: "int", default: 0 });
+    p.variables.functions.push({ name: "check", params: [], body: "~ rolls += 1\n~ return 10 + rolls" });
+    const main = p.canvases.main;
+    main.cards.push(
+      createCard("source", "line", { text: "Проверка" }),
+      createCard("option", "line", { speaker: "ent_player", menuText: "Успех: {input}", text: "Результат: {input}" }),
+    );
+    main.links = [
+      { from: "__entry", to: "source", order: 0, kind: "divert" },
+      { from: "source", to: "option", order: 0, kind: "divert", input: "check()" },
+      { from: "option", to: "__exit", order: 0, kind: "divert" },
+    ];
+    const result = checkProject(p);
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const story = new Story(result.storyJson!);
+    expect(story.ContinueMaximally()).toContain("Проверка");
+    expect(story.currentChoices.map((choice) => choice.text)).toEqual(["Успех: 11"]);
+    expect(story.currentChoices[0].tags).toEqual(["id: main.option.menuText"]);
+    expect(story.variablesState["rolls"]).toBe(1);
+    story.ChooseChoiceIndex(0);
+    expect(story.ContinueMaximally()).toContain("Результат: 11");
+    expect(story.variablesState["rolls"]).toBe(1);
+  });
+
+  it.each([["0", "0"], ["false", "false"], ['""', ""]])("передаёт falsy payload %s независимо от условия", (input, expected) => {
+    const p = createProject("falsy-input");
+    const main = p.canvases.main;
+    main.cards.push(createCard("option", "line", { speaker: "ent_player", menuText: "Значение {input}", text: "Получено {input}" }));
+    main.links = [
+      { from: "__entry", to: "option", order: 0, kind: "divert", input },
+      { from: "option", to: "__exit", order: 0, kind: "divert" },
+    ];
+    const story = new Story(checkProject(p).storyJson!);
+    story.ContinueMaximally();
+    expect(story.currentChoices).toHaveLength(1);
+    expect(story.currentChoices[0].text.trim()).toBe(`Значение ${expected}`.trim());
+    story.ChooseChoiceIndex(0);
+    expect(story.ContinueMaximally().trim()).toBe(`ИГРОК: Получено ${expected}`.trim());
+  });
+
+  it("работает в карточке-условии и во вложенном варианте с gate", () => {
+    const p = createProject("condition-input");
+    const main = p.canvases.main;
+    main.cards.push(
+      createCard("router", "condition", { condition: "input == 0" }),
+      createCard("yes", "line", { text: "Дошёл 0" }),
+      createCard("no", "line", { text: "Другой исход" }),
+    );
+    main.links = [
+      { from: "__entry", to: "router", order: 0, kind: "divert", input: "0" },
+      { from: "router", to: "yes", order: 0, kind: "divert", port: "yes" },
+      { from: "router", to: "no", order: 0, kind: "divert", port: "no" },
+    ];
+    const routed = checkProject(p);
+    expect(routed.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(new Story(routed.storyJson!).ContinueMaximally()).toBe("Дошёл 0\n");
+
+    const nested = createProject("nested-input");
+    const root = nested.canvases.main;
+    const flow = createCard("flow_card", "flow", { text: "Вложенность" });
+    root.cards.push(createCard("hub", "hub"), flow);
+    flow.flow!.cards.push(createCard("option", "line", { speaker: "ent_player", text: "Результат {input}", menuText: "Вариант {input}", condition: "input == 7" }));
+    flow.flow!.links = [
+      { from: "__entry", to: "option", order: 0, kind: "divert", input: "7" },
+      { from: "option", to: "__exit", order: 0, kind: "divert" },
+    ];
+    root.links = [
+      { from: "__entry", to: "hub", order: 0, kind: "divert" },
+      { from: "hub", to: "flow_card", order: 0, kind: "divert" },
+      { from: "flow_card", to: "__exit", order: 0, kind: "divert" },
+    ];
+    const result = checkProject(nested);
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const story = new Story(result.storyJson!);
+    story.ContinueMaximally();
+    expect(story.currentChoices.map((choice) => choice.text)).toEqual(["Вариант 7"]);
+    story.ChooseChoiceIndex(0);
+    expect(story.ContinueMaximally()).toContain("Результат 7");
+  });
+
+  it("сохраняет глобальную переменную input и вызов input()", () => {
+    const legacy = createProject("legacy-input");
+    legacy.variables.vars.push({ name: "input", type: "int", default: 42 });
+    legacy.canvases.main.cards.push(createCard("line", "line", { text: "Значение {input}" }));
+    legacy.canvases.main.links = [
+      { from: "__entry", to: "line", order: 0, kind: "divert" },
+      { from: "line", to: "__exit", order: 0, kind: "divert" },
+    ];
+    expect(new Story(checkProject(legacy).storyJson!).ContinueMaximally()).toBe("Значение 42\n");
+
+    const p = createProject("function-input");
+    p.variables.functions.push({ name: "input", params: [], body: "~ return 7" });
+    p.canvases.main.cards.push(createCard("line", "line", { text: "Функция {input()}, значение {input}" }));
+    p.canvases.main.links = [
+      { from: "__entry", to: "line", order: 0, kind: "divert", input: "3" },
+      { from: "line", to: "__exit", order: 0, kind: "divert" },
+    ];
+    const result = checkProject(p);
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(new Story(result.storyJson!).ContinueMaximally()).toBe("Функция 7, значение 3\n");
+  });
+});
+
+
+describe("input: границы совместимости", () => {
+  it("новое Link.input имеет приоритет над legacy args.input, старый default сохраняется", () => {
+    const p = createProject("legacy-explicit-input");
+    const main = p.canvases.main;
+    main.cards.push(createCard("line", "line", { text: "Значение {input}", inputs: [{ name: "input", type: "int", default: 2 }] }));
+    main.links = [
+      { from: "__entry", to: "line", order: 0, kind: "divert", args: { input: "4" }, input: "7" },
+      { from: "line", to: "__exit", order: 0, kind: "divert" },
+    ];
+    expect(new Story(checkProject(p).storyJson!).ContinueMaximally()).toBe("Значение 7\n");
+    main.links[0].input = undefined;
+    expect(new Story(checkProject(p).storyJson!).ContinueMaximally()).toBe("Значение 4\n");
+    main.links[0].args = undefined;
+    expect(new Story(checkProject(p).storyJson!).ContinueMaximally()).toBe("Значение 2\n");
+  });
+
+  it("не разворачивает наружу вложенность, которая сама потребляет input", () => {
+    const p = createProject("nested-flow-input");
+    const main = p.canvases.main;
+    const flow = createCard("flow_card", "flow", { text: "Вложенность", condition: "input == 7" });
+    main.cards.push(createCard("hub", "hub"), flow);
+    flow.flow!.cards.push(createCard("option", "line", { speaker: "ent_player", text: "Результат {input}", menuText: "Вариант {input}", condition: "input == 7" }));
+    flow.flow!.links = [
+      { from: "__entry", to: "option", order: 0, kind: "divert", input: "7" },
+      { from: "option", to: "__exit", order: 0, kind: "divert" },
+    ];
+    main.links = [
+      { from: "__entry", to: "hub", order: 0, kind: "divert" },
+      { from: "hub", to: "flow_card", order: 0, kind: "divert", input: "7" },
+      { from: "flow_card", to: "__exit", order: 0, kind: "divert" },
+    ];
+    const result = checkProject(p);
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const story = new Story(result.storyJson!);
+    story.ContinueMaximally();
+    expect(story.currentChoices.map((choice) => choice.text)).toEqual(["Вариант 7"]);
+    story.ChooseChoiceIndex(0);
+    expect(story.ContinueMaximally()).toContain("Результат 7");
   });
 });

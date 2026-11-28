@@ -14,7 +14,7 @@ import {
   useNodesState,
   useReactFlow,
 } from "@xyflow/react";
-import { ArrowRightFromLine, ChevronRight, Code, Flag, GitBranch, Grid3X3, Image as ImageIcon, ImageOff, Layers, LayoutGrid, LogIn, Magnet, Maximize, MessageSquare, Palette, Repeat, StickyNote, Trash2, User } from "lucide-react";
+import { ArrowRightFromLine, ChevronRight, Code, Flag, GitBranch, Grid3X3, Image as ImageIcon, ImageOff, Layers, LayoutGrid, Magnet, Maximize, MessageSquare, Palette, Repeat, StickyNote, Trash2, User } from "lucide-react";
 import type { Card, CardType } from "@visink/core";
 import { canvasAtPath, flowCards, isBoundaryCard, isPlayerCard, linkId } from "@visink/core";
 import { editAtomic, useStore } from "../store";
@@ -583,16 +583,8 @@ function Flow({ flowKey, viewports }: { flowKey: string; viewports: Map<string, 
   const selectedCard = canvas.cards.find((card) => card.id === selectedId);
   const selectedNote = canvas.notes.find((note) => note.id === selectedId);
   const colorTarget = selectedCard && ["flow", "hub", "jump"].includes(selectedCard.type) ? selectedCard : selectedNote;
-  const argumentLink = selectedLinks.length === 1 ? canvas.links.find((link) => linkId(link) === selectedLinks[0]) : undefined;
   const selectionActions = [
     ...(colorTarget ? [{ id: "color", label: "Цвет", icon: Palette, active: colorPicker, run: () => setColorPicker((open) => !open) }] : []),
-    ...(argumentLink && canvas.cards.some((card) => card.id === argumentLink.to && card.inputs?.length)
-      ? [{ id: "arguments", label: "Аргументы входа", icon: LogIn, active: false, run: () => {
-        const state = useStore.getState();
-        state.setSelection([], linkId(argumentLink));
-        state.openEditor();
-      } }]
-      : []),
   ];
   const applyColor = (color: string) => {
     if (!selectedId) return;
@@ -685,9 +677,9 @@ function Flow({ flowKey, viewports }: { flowKey: string; viewports: Map<string, 
           <IconButton icon={Code} label="Чистый ink" onClick={() => createAt("ink")} />
           <IconButton icon={StickyNote} label="Заметка" onClick={() => createAt("note")} />
           <span className="toolbar-sep" />
-          <IconButton icon={Magnet} className={`toggle ${snap ? "on" : ""}`} label={snap ? "Привязка к сетке" : "Свободное перемещение"} onClick={() => usePrefs.getState().set({ snap: !snap })} />
-          <IconButton icon={Grid3X3} className={`toggle ${showGrid ? "on" : ""}`} label={showGrid ? "Скрыть сетку" : "Показать сетку"} onClick={() => usePrefs.getState().set({ showGrid: !showGrid })} />
-          <IconButton icon={showAvatars ? ImageOff : ImageIcon} className={`toggle ${showAvatars ? "on" : ""}`} label={showAvatars ? "Скрыть аватарки" : "Показать аватарки"} onClick={() => usePrefs.getState().set({ showAvatars: !showAvatars })} />
+          <IconButton icon={Magnet} className={`toggle ${snap ? "" : "on"}`} label="Свободное перемещение" pressed={!snap} onClick={() => usePrefs.getState().set({ snap: !snap })} />
+          <IconButton icon={Grid3X3} className={`toggle ${showGrid ? "" : "on"}`} label={showGrid ? "Скрыть сетку" : "Показать сетку"} onClick={() => usePrefs.getState().set({ showGrid: !showGrid })} />
+          <IconButton icon={showAvatars ? ImageOff : ImageIcon} className={`toggle ${showAvatars ? "" : "on"}`} label={showAvatars ? "Скрыть аватарки" : "Показать аватарки"} onClick={() => usePrefs.getState().set({ showAvatars: !showAvatars })} />
           {selectionActions.map((action) => <IconButton key={action.id} icon={action.icon} className={`toggle ${action.active ? "on" : ""}`} label={action.label} onClick={action.run} />)}
           <RichTextToolbar />
           {colorPicker && colorTarget && <div className="selection-color-picker nodrag nopan" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => {
@@ -724,7 +716,6 @@ function Flow({ flowKey, viewports }: { flowKey: string; viewports: Map<string, 
       {cardMenu && menuCard && <CreateMenu key={`card:${cardMenu.id}`} menu={{ x: cardMenu.x, y: cardMenu.y, at: { x: 0, y: 0 } }} items={[
         ...(flowPath.length === 0 && !isBoundaryCard(menuCard) ? [{ label: "Сделать началом канваса", icon: Flag, run: () => editCanvas((c) => setCanvasStart(c, cardMenu.id)) }] : []),
         { label: "Дополнительная точка входа", icon: Flag, run: () => useStore.getState().openCardControl(cardMenu.id, "entry") },
-        ...(!isBoundaryCard(menuCard) ? [{ label: "Входы", icon: LogIn, run: () => useStore.getState().openCardControl(cardMenu.id, "inputs") }] : []),
         ...(canvas.cards.some((c) => (selection.includes(cardMenu.id) ? selection.includes(c.id) : c.id === cardMenu.id) && isPlayerCard(project!, c)) ? [{ label: "Тип ответа выбранных реплик", icon: Repeat, run: () => useStore.getState().openCardControl(cardMenu.id, "repeat") }] : []),
         ...(menuCard.type === "jump" ? [{ label: "Действие перехода", icon: Code, run: () => onPin(cardMenu.id, "action", { x: cardMenu.x, y: cardMenu.y }) }] : []),
         ...(menuCard.flow ? [{ label: "Открыть вложенность", icon: Layers, run: () => {

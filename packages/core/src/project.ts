@@ -1,6 +1,6 @@
 import type { ProjectFs } from "./fs";
 import { stableStringify } from "./json";
-import type { Canvas, Card, CardType, Entity, Link, Project, Variables } from "./model";
+import type { Canvas, Card, CardType, Entity, Link, Project, ProjectLocalization, Variables } from "./model";
 
 import { migrateFolders } from "./folders";
 
@@ -16,6 +16,7 @@ export function createProject(name: string): Project {
       { id: "ent_narrator", kind: "character", name: "Рассказчик", inkName: "", color: "#6b7280" },
     ],
     variables: { vars: [], lists: [], functions: [] },
+    localization: { sourceLocale: "ru", translations: {} },
     canvases: { main },
   };
 }
@@ -93,6 +94,11 @@ export function playerEntity(project: Project): Entity | undefined {
 export function isPlayerCard(project: Pick<Project, "entities">, card: Card): boolean {
   if (card.type !== "line" || !card.speaker) return false;
   return project.entities.some((e) => e.id === card.speaker && e.isPlayer);
+}
+
+export function cardLocalNames(card: Card): string[] {
+  const legacy = (card.inputs ?? []).map((input) => input.name);
+  return legacy.includes("input") ? legacy : ["input", ...legacy];
 }
 
 /**
@@ -345,6 +351,7 @@ export async function loadProject(fs: ProjectFs): Promise<Project> {
   if ((settings.formatVersion ?? 1) > 4) throw new Error("Проект создан более новой версией VisInk");
   const entities: Entity[] = JSON.parse((await fs.readText("entities.json")) ?? "[]");
   const variables: Variables = JSON.parse((await fs.readText("variables.json")) ?? '{"vars":[],"lists":[]}');
+  const localization: ProjectLocalization = JSON.parse((await fs.readText("localization.json")) ?? "null") ?? { sourceLocale: settings.languages?.[0] ?? "ru", translations: {} };
   const canvases: Record<string, Canvas> = {};
   const canvasFiles = (await fs.listFiles("canvases")).filter((file) => file.endsWith(CANVAS_SUFFIX));
   const currentFiles = (settings.formatVersion ?? 1) >= 4 && canvasFiles.includes(`canvases/main${CANVAS_SUFFIX}`)
@@ -359,6 +366,7 @@ export async function loadProject(fs: ProjectFs): Promise<Project> {
     settings: { buildDir: "build/narrative", languages: ["ru"], ...settings },
     entities: entities.map((e) => ({ ...e, technicalName: e.technicalName ?? e.id })),
     variables: { sets: variables.sets ?? [], vars: variables.vars ?? [], lists: variables.lists ?? [], functions: variables.functions ?? [] },
+    localization: { sourceLocale: localization.sourceLocale ?? settings.languages?.[0] ?? "ru", translations: localization.translations ?? {} },
     canvases,
   };
   migrateFolders(project);
@@ -374,6 +382,7 @@ export function serializeProject(project: Project): Map<string, string> {
   files.set("project.json", stableStringify({ ...project.settings, formatVersion: 4 }));
   files.set("entities.json", stableStringify(project.entities.map((e) => ({ ...e, technicalName: e.technicalName ?? e.id }))));
   files.set("variables.json", stableStringify({ ...project.variables, sets: project.variables.sets ?? [] }));
+  files.set("localization.json", stableStringify(project.localization ?? { sourceLocale: project.settings.languages[0] ?? "ru", translations: {} }));
   for (const canvas of Object.values(project.canvases)) {
     const sync = (c: Canvas) => {
       c.entries = syncEntries(c).entries;
@@ -395,7 +404,7 @@ export async function saveProject(fs: ProjectFs, project: Project): Promise<stri
     const oldVersion = JSON.parse(original).formatVersion ?? 1;
     const backup = oldVersion < 2 ? ".backups/pre-v2/" : oldVersion < 3 ? ".backups/pre-v3/" : ".backups/pre-v4/";
     if (!(await fs.readText(backup + "complete.json"))) {
-      const paths = ["project.json", "entities.json", "variables.json", ...(await fs.listFiles("canvases"))];
+      const paths = ["project.json", "entities.json", "variables.json", "localization.json", ...(await fs.listFiles("canvases"))];
       for (const path of paths) {
         const text = await fs.readText(path);
         if (text !== null && await fs.readText(backup + path) === null) await fs.writeText(backup + path, text);

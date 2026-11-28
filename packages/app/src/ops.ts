@@ -3,7 +3,7 @@ import { isLegacyRoot, mapStoryText } from "@visink/compiler";
 import { rewriteCardExpression } from "./cardEditing";
 // Операции правки проекта. Все мутируют черновик (копию), store сам делает копию и пишет историю.
 import type { Canvas, Card, CardType, Link, Note, Point, Project } from "@visink/core";
-import { canvasAtPath, createCanvas, createCard, flowCards, guessStart, isPlayerCard, linkId, newCardId, newNoteId, toInkName, canvasLocations, ensureCanvasBoundaries, isBoundaryCard, prepareProject } from "@visink/core";
+import { canvasAtPath, createCanvas, createCard, flowCards, guessStart, isPlayerCard, linkId, newCardId, newNoteId, toInkName, canvasLocations, ensureCanvasBoundaries, isBoundaryCard, prepareProject, cardLocalNames, renameLocalizationKey, renameCanvasLocalization } from "@visink/core";
 
 export const CARD_W = 280;
 export const COL = 360;
@@ -343,6 +343,7 @@ export function renameNestedCanvas(project: Project, path: string[], id: string)
     for (const card of location.canvas.cards) if (card.type === "jump" && card.target) card.target = fix(card.target);
   }
   if (project.settings.start) project.settings.start = fix(project.settings.start);
+  renameCanvasLocalization(project, canvas, id);
   canvas.id = id;
 }
 
@@ -473,7 +474,7 @@ export function variableUsages(project: Project, name: string, owner?: string): 
   }
   for (const [key, c] of Object.entries(project.canvases)) {
     for (const { card, path } of flowCards(c)) {
-      const locals = card.inputs?.map((input) => input.name);
+      const locals = cardLocalNames(card);
       const used = (expr?: string) => usageMentions(project, expr, name, owner, undefined, locals);
       if (used(card.condition) || used(card.action) || card.type === "ink" && used(card.text) || card.type === "line" && (textUsage(project, card.text, name, owner, locals) || textUsage(project, card.menuText, name, owner, locals))) {
         out.push({ key, path, card: card.id });
@@ -481,8 +482,8 @@ export function variableUsages(project: Project, name: string, owner?: string): 
     }
     const visitLinks = (flow: Canvas, path: string[]) => {
       for (const l of flow.links) {
-        const locals = flow.cards.find((card) => card.id === l.from && card.type !== "flow")?.inputs?.map((input) => input.name);
-        if ([l.condition, l.action, ...Object.values(l.args ?? {})].some((expr) => usageMentions(project, expr, name, owner, undefined, locals))) out.push({ key, path, link: { from: l.from, to: l.to, ...(l.port ? { port: l.port } : {}) } });
+        const locals = flow.cards.find((card) => card.id === l.from && card.type !== "flow") ? cardLocalNames(flow.cards.find((card) => card.id === l.from && card.type !== "flow")!) : undefined;
+        if ([l.condition, l.action, l.input, ...Object.values(l.args ?? {})].some((expr) => usageMentions(project, expr, name, owner, undefined, locals))) out.push({ key, path, link: { from: l.from, to: l.to, ...(l.port ? { port: l.port } : {}) } });
       }
       for (const card of flow.cards) if (card.flow) visitLinks(card.flow, [...path, card.id]);
     };
@@ -509,7 +510,7 @@ export function renameVariable(project: Project, from: string, to: string, owner
   for (const f of project.variables.functions) f.body = renameExpr(f.body, f.owner, f.params);
   for (const c of Object.values(project.canvases)) {
     for (const { card } of flowCards(c)) {
-      const locals = card.inputs?.map((input) => input.name);
+      const locals = cardLocalNames(card);
       const rename = (expr: string) => renameExpr(expr, undefined, locals);
       if (card.condition) card.condition = rename(card.condition);
       if (card.action) card.action = rename(card.action);
@@ -521,16 +522,19 @@ export function renameVariable(project: Project, from: string, to: string, owner
     }
     const visitLinks = (flow: Canvas) => {
       for (const link of flow.links) {
-        const locals = flow.cards.find((card) => card.id === link.from && card.type !== "flow")?.inputs?.map((input) => input.name);
+        const locals = flow.cards.find((card) => card.id === link.from && card.type !== "flow") ? cardLocalNames(flow.cards.find((card) => card.id === link.from && card.type !== "flow")!) : undefined;
         const rename = (expr: string) => renameExpr(expr, undefined, locals);
         if (link.condition) link.condition = rename(link.condition);
         if (link.action) link.action = rename(link.action);
+        if (link.input) link.input = rename(link.input);
         for (const [key, value] of Object.entries(link.args ?? {})) link.args![key] = rename(value);
       }
       for (const card of flow.cards) if (card.flow) visitLinks(card.flow);
     };
     visitLinks(c);
   }
+  const kind = v ? "variable" : l ? "list" : fn ? "function" : null;
+  if (kind) renameLocalizationKey(project, `${kind}.${owner ?? "global"}.${from}.description`, `${kind}.${owner ?? "global"}.${to}.description`);
   if (v) v.name = to;
   if (l) l.name = to;
   if (fn) fn.name = to;

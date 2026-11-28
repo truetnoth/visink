@@ -16,19 +16,20 @@ function Tooltip({ label, anchor }: { label: string; anchor: DOMRect }) {
   return createPortal(<div className="tooltip" role="tooltip" style={{ left, top, maxWidth: window.innerWidth - 16 }}>{label}</div>, document.body);
 }
 
-export function IconButton({ icon: Icon, label, onClick, disabled, primary, badge, className = "" }: {
+export function IconButton({ icon: Icon, label, onClick, disabled, primary, badge, pressed, className = "" }: {
   icon: LucideIcon;
   label: string;
   onClick: () => void;
   disabled?: boolean;
   primary?: boolean;
   badge?: string | number | boolean;
+  pressed?: boolean;
   className?: string;
 }) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const show = (element: HTMLButtonElement) => setAnchor(element.getBoundingClientRect());
   return <>
-    <button type="button" className={`icon-btn ${primary ? "primary" : ""} ${className}`} aria-label={label} onClick={() => { setAnchor(null); onClick(); }} disabled={disabled} onMouseEnter={(e) => show(e.currentTarget)} onMouseLeave={() => setAnchor(null)} onPointerLeave={() => setAnchor(null)} onFocus={(e) => show(e.currentTarget)} onBlur={() => setAnchor(null)}>
+    <button type="button" className={`icon-btn ${primary ? "primary" : ""} ${className}`} aria-label={label} aria-pressed={pressed} onClick={() => { setAnchor(null); onClick(); }} disabled={disabled} onMouseEnter={(e) => show(e.currentTarget)} onMouseLeave={() => setAnchor(null)} onPointerLeave={() => setAnchor(null)} onFocus={(e) => show(e.currentTarget)} onBlur={() => setAnchor(null)}>
       <Icon size={16} strokeWidth={2} />
       {badge ? <span className="icon-badge">{badge === true ? "" : badge}</span> : null}
     </button>

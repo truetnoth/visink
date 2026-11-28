@@ -1,5 +1,5 @@
 import type { Canvas, Card, Link, Project, Variable } from "@visink/core";
-import { namespaceName, qualifiedName, namespaceError, flowCards, isPlayerCard, isValidInkName, stableStringify, canvasLocations, prepareProject, isBoundaryCard } from "@visink/core";
+import { namespaceName, qualifiedName, namespaceError, flowCards, isPlayerCard, isValidInkName, stableStringify, canvasLocations, prepareProject, isBoundaryCard, cardLocalNames, choiceTextKey, localizationCatalog } from "@visink/core";
 import { escapeInkText, escapeTagValue, mapInkTextExpressions } from "./escape";
 
 export { escapeInkText, escapeTagValue, mapInkTextExpressions } from "./escape";
@@ -65,6 +65,8 @@ export interface Manifest {
     isPlayer?: boolean;
   }[];
   lines: Record<string, { canvas: string; card: string; speaker?: string; text: string; emotion?: string }>;
+  /** choice key = its # id tag; line = key of the selected line in lines */
+  choices: Record<string, { line: string; canvas: string; card: string; text: string }>;
 }
 
 export interface BuildResult {
@@ -140,6 +142,10 @@ function replaceLogicToken(text: string, from: string, to: string): string {
   return text.split(/("(?:[^"\\]|\\.)*")/).map((part, i) => i % 2 ? part : part.replace(re, to)).join("");
 }
 
+function replaceImplicitInput(text: string, to: string): string {
+  return text.split(/("(?:[^"\\]|\\.)*")/).map((part, i) => i % 2 ? part : part.replace(/(?<![\w.])input(?![\w])(?!\s*\()/g, to)).join("");
+}
+
 /** Переводит редакторские ссылки на свойства персонажей в глобальные имена Ink. */
 export function compileLogic(project: Project, text: string, owner?: string, params: string[] = []): string {
   const owned = [...project.variables.vars, ...project.variables.lists, ...project.variables.functions].filter((x) => x.owner);
@@ -164,7 +170,10 @@ function inputParamName(card: Card, name: string) {
 function compileCardLogic(project: Project, text: string | undefined, card?: Card) {
   if (text == null) return undefined;
   let out = compileLogic(project, text);
-  if (card) for (const input of card.inputs ?? []) out = replaceLogicToken(out, input.name, inputParamName(card, input.name));
+  if (card) {
+    for (const input of card.inputs ?? []) out = replaceLogicToken(out, input.name, inputParamName(card, input.name));
+    if (!card.inputs?.some((input) => input.name === "input")) out = replaceImplicitInput(out, inputParamName(card, "input"));
+  }
   return out;
 }
 
@@ -258,12 +267,17 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
   const sourceById = new Map(source.cards.map((card) => [card.id, card]));
   const linkSource = (card: Card | undefined) => card?.type === "flow" ? undefined : card;
   const storyText = (text: string, card?: Card, bindings: Record<string, string> = {}) => {
-    const locals = card?.inputs?.map((input) => input.name) ?? [];
+    const locals = card ? cardLocalNames(card) : [];
     const names = new Set([...textNames, ...locals]);
     return escapeInkText(text, (expression) => {
       if (!isTextExpression(expression, names)) return null;
       let compiled = compileLogic(project, expression);
-      for (const name of locals) compiled = replaceLogicToken(compiled, name, bindings[name] ?? (card ? inputParamName(card, name) : name));
+      for (const name of locals) {
+        const replacement = bindings[name] ?? (card ? inputParamName(card, name) : name);
+        compiled = name === "input" && !card?.inputs?.some((input) => input.name === "input")
+          ? replaceImplicitInput(compiled, replacement)
+          : replaceLogicToken(compiled, name, replacement);
+      }
       return compiled;
     });
   };
@@ -273,7 +287,7 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
     cards: source.cards.map((card) => ({ ...card, condition: compileCardLogic(project, card.condition, card), action: compileCardLogic(project, card.action, card), ...(card.type === "ink" ? { text: compileCardLogic(project, card.text, card) } : {}) })),
     links: source.links.map((link) => {
       const card = linkSource(sourceById.get(link.from));
-      return { ...link, condition: compileCardLogic(project, link.condition, card), action: compileCardLogic(project, link.action, card) };
+      return { ...link, condition: compileCardLogic(project, link.condition, card), action: compileCardLogic(project, link.action, card), input: compileCardLogic(project, link.input, sourceById.get(link.from)) };
     }),
   };
   const seenCards = new Set<string>();
@@ -289,13 +303,33 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
   }
   for (const [k, v] of outgoing) outgoing.set(k, sortLinks(v));
 
-  const inputValue = (input: NonNullable<Card["inputs"]>[number], args?: Link["args"], sourceCard?: Card) =>
-    compileCardLogic(project, args?.[input.name]?.trim() || undefined, linkSource(sourceCard))
+  const inputValue = (input: NonNullable<Card["inputs"]>[number], args?: Link["args"], sourceCard?: Card, implicit?: string) =>
+    (input.name === "input" && implicit?.trim() ? compileCardLogic(project, implicit.trim(), sourceCard) : undefined)
+      ?? compileCardLogic(project, args?.[input.name]?.trim() || undefined, linkSource(sourceCard))
       ?? (input.type === "string" ? JSON.stringify(String(input.default)) : varLiteral(input));
-  const inputCall = (card: Card, args?: Link["args"], bindings: Record<string, string> = {}, sourceCard?: Card) =>
-    card.inputs?.length
-      ? `(${card.inputs.map((input) => bindings[input.name] ?? inputValue(input, args, sourceCard)).join(", ")})`
-      : "";
+  const usesImplicitInput = (owner: Canvas, card: Card) => {
+    if (card.inputs?.some((input) => input.name === "input")) return false;
+    const usesToken = (text: string | undefined) => !!text && replaceImplicitInput(text, inputParamName(card, "input")) !== text;
+    if ([card.condition, card.action, card.type === "ink" ? card.text : undefined].some(usesToken)) return true;
+    if (owner.links.filter((link) => link.from === card.id).flatMap((link) => [link.condition, link.action, link.input, ...Object.values(link.args ?? {})]).some(usesToken)) return true;
+    for (const text of [card.type === "line" ? card.text : undefined, card.type === "line" ? card.menuText : undefined]) {
+      if (!text) continue;
+      let used = false;
+      mapInkTextExpressions(text, (expression) => {
+        if (isTextExpression(expression, new Set([...textNames, "input"])) && usesToken(expression)) used = true;
+        return null;
+      });
+      if (used) return true;
+    }
+    return false;
+  };
+  const implicitInputs = new Map(source.cards.map((card) => [card.id, usesImplicitInput(source, card)]));
+  const defaultInput = [...project.variables.vars, ...project.variables.lists].some((item) => !item.owner && item.name === "input") ? "input" : '""';
+  const inputCall = (card: Card, link?: Link, bindings: Record<string, string> = {}, sourceCard?: Card, implicit = implicitInputs.get(card.id)) => {
+    const values = (card.inputs ?? []).map((input) => bindings[input.name] ?? inputValue(input, link?.args, sourceCard, link?.input));
+    if (implicit) values.push(bindings.input ?? compileCardLogic(project, link?.input?.trim() || undefined, sourceCard) ?? defaultInput);
+    return values.length ? `(${values.join(", ")})` : "";
+  };
 
   type OptionRoute = {
     option: Card;
@@ -303,16 +337,22 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
     canvas: Canvas;
     optionGate: string;
     gates: string[];
+    inputLink?: Link;
+    inputSource?: Card;
     actions: { canvas: string; card: string; action?: string; link?: LinkRef }[];
   };
   const linksFrom = (sourceCanvas: Canvas, id: string): Link[] => sourceCanvas === source
     ? outgoing.get(id) ?? []
-    : sortLinks(sourceCanvas.links.filter((l) => l.from === id)).map((l) => ({ ...l, condition: compile(l.condition), action: compile(l.action) }));
-  const hasTransitivePayload = (link: Link, target: Card) => !isPlayerCard(project, target) && (!!target.inputs?.length || !!Object.keys(link.args ?? {}).length);
+    : sortLinks(sourceCanvas.links.filter((l) => l.from === id)).map((l) => {
+      const from = sourceCanvas.cards.find((card) => card.id === l.from);
+      return { ...l, condition: compileCardLogic(project, l.condition, from), action: compileCardLogic(project, l.action, from), input: compileCardLogic(project, l.input, from) };
+    });
+  const hasTransitivePayload = (link: Link, target: Card, owner: Canvas) => !isPlayerCard(project, target)
+    && (!!target.inputs?.length || !!Object.keys(link.args ?? {}).length || (owner === source ? implicitInputs.get(target.id) : usesImplicitInput(owner, target)));
   /** Не null только для маршрута, который целиком состоит из вложенностей/хабов и вариантов игрока. */
-  const collectOptions = (sourceCanvas: Canvas, target: Card, seen = new Set<string>(), transparent = false): OptionRoute[] | null => {
-    const gate = target.type === "condition" ? "" : compile(target.condition)?.trim() || "";
-    if (isPlayerCard(project, target)) return [{ option: target, canvas: sourceCanvas, optionGate: gate, gates: [], actions: [] }];
+  const collectOptions = (sourceCanvas: Canvas, target: Card, seen = new Set<string>(), transparent = false, inputLink?: Link, inputSource?: Card): OptionRoute[] | null => {
+    const gate = target.type === "condition" ? "" : compileCardLogic(project, target.condition, target)?.trim() || "";
+    if (isPlayerCard(project, target)) return [{ option: target, canvas: sourceCanvas, optionGate: gate, gates: [], inputLink, inputSource, actions: [] }];
     if (target.type !== "flow" && (target.type !== "hub" && target.type !== "entry" || !transparent)) return null;
     const key = `${sourceCanvas.id}.${target.id}`;
     if (seen.has(key)) return null;
@@ -322,12 +362,13 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
     if (!nextCanvas || !next) return null;
     const links = linksFrom(nextCanvas, next.id);
     if (!links.length) return null;
-    const prefix: OptionRoute["actions"] = compile(target.action)?.trim() ? [{ canvas: sourceCanvas.id, card: target.id, action: compile(target.action) }] : [];
+    const targetAction = compileCardLogic(project, target.action, target)?.trim();
+    const prefix: OptionRoute["actions"] = targetAction ? [{ canvas: sourceCanvas.id, card: target.id, action: targetAction }] : [];
     const out: OptionRoute[] = [];
     for (const link of links) {
       const nextTarget = nextCanvas.cards.find((c) => c.id === link.to);
-      if (!nextTarget || hasTransitivePayload(link, nextTarget)) return null;
-      const routes = collectOptions(nextCanvas, nextTarget, nextSeen, true);
+      if (!nextTarget || hasTransitivePayload(link, nextTarget, nextCanvas)) return null;
+      const routes = collectOptions(nextCanvas, nextTarget, nextSeen, true, link.input?.trim() ? link : inputLink, link.input?.trim() ? target : inputSource);
       if (!routes) return null;
       const linkGate = compile(link.condition)?.trim() || "";
       const linkRef = { from: link.from, to: link.to, ...(link.port ? { port: link.port } : {}) };
@@ -354,7 +395,7 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
       diag("error", "broken-link", `Стрелка ведёт на несуществующую карточку ${id}`, from.id);
       return "-> DONE";
     }
-    return `-> ${target.inputs?.length ? inputStitchName(target) : stitchName(target)}${inputCall(target, link?.args, bindings, from)}`;
+    return `-> ${target.inputs?.length || implicitInputs.get(target.id) ? inputStitchName(target) : stitchName(target)}${inputCall(target, link, bindings, from)}`;
   };
 
   /** Строка ink; card и link — куда показывать ошибки в ней (по умолчанию — на текущую карточку). */
@@ -376,13 +417,14 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
     }
     const pairs = links.flatMap((l) => {
       const t = byId.get(l.to);
-      return t ? [{ l, t, routes: hasTransitivePayload(l, t) ? null : collectOptions(source, t) }] : [];
+      return t ? [{ l, t, routes: hasTransitivePayload(l, t, source) ? null : collectOptions(source, t, new Set(), false, l, card) }] : [];
     });
     if (!pairs.length) return [divert(links[0].to, card, links[0])];
     const players = pairs.flatMap(({ l, t, routes }) => routes?.map((route) => ({ l, t, route })) ?? []);
     const condOf = ({ l, t }: { l: Link; t: Card }) => both(gateOf(t), linkCond(l));
     const localGate = (target: Card) => (target.inputs ?? []).some((input) =>
-      replaceLogicToken(gateOf(target), inputParamName(target, input.name), "0") !== gateOf(target));
+      replaceLogicToken(gateOf(target), inputParamName(target, input.name), "0") !== gateOf(target))
+      || !!implicitInputs.get(target.id) && replaceLogicToken(gateOf(target), inputParamName(target, "input"), "0") !== gateOf(target);
     // A destination gate sees the same values as the selected route, including calls such as RANDOM.
     const gatedRoute = ({ l, t }: { l: Link; t: Card }, index: number): Out[] => {
       const ref = { card: card.id, link: refOf(l) };
@@ -390,8 +432,13 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
       const declarations: Out[] = (t.inputs ?? []).map((input) => {
         const temp = `__visink_gate_${card.id}_${l.port ?? "default"}_${index}_${input.name}`;
         bindings[input.name] = temp;
-        return { text: `    ~ temp ${temp} = ${inputValue(input, l.args, card)}`, ...ref };
+        return { text: `    ~ temp ${temp} = ${inputValue(input, l.args, card, l.input)}`, ...ref };
       });
+      if (implicitInputs.get(t.id)) {
+        const temp = `__visink_gate_${card.id}_${l.port ?? "default"}_${index}_input`;
+        bindings.input = temp;
+        declarations.push({ text: `    ~ temp ${temp} = ${compileCardLogic(project, l.input?.trim() || undefined, card) ?? defaultInput}`, ...ref });
+      }
       return [
         { text: `{ ${linkCond(l) || "true"}:`, ...ref },
         ...declarations,
@@ -421,25 +468,37 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
       const preview: Out[] = [];
       const rendered = ordered.flatMap(({ l, t, route }, optionIndex): Out[] => {
         const option = route.option;
-        const optionArgs = option.id === t.id && route.canvas === source ? l.args : route.args;
+        const direct = option.id === t.id && route.canvas === source;
+        const optionArgs = direct ? l.args : route.args;
+        const optionLink = direct ? l : route.inputLink;
+        const optionSource = direct ? card : route.inputSource ?? card;
         const bindings: Record<string, string> = {};
+        const optionInput = route.canvas === source ? implicitInputs.get(option.id) : usesImplicitInput(route.canvas, option);
         for (const input of option.inputs ?? []) {
           const temp = `__visink_preview_${card.id}_${l.port ?? "default"}_${optionIndex}_${input.name}`;
-          preview.push({ text: `~ temp ${temp} = ${inputValue(input, optionArgs, card)}`, card: card.id, link: refOf(l) });
+          preview.push({ text: `~ temp ${temp} = ${inputValue(input, optionArgs, card, optionLink?.input)}`, card: card.id, link: refOf(l) });
           bindings[input.name] = temp;
         }
+        if (optionInput) {
+          const temp = `__visink_preview_${card.id}_${l.port ?? "default"}_${optionIndex}_input`;
+          const value = compileCardLogic(project, optionLink?.input?.trim() || undefined, optionSource) ?? defaultInput;
+          preview.push({ text: `~ temp ${temp} = ${value}`, card: card.id, link: refOf(optionLink ?? l) });
+          bindings.input = temp;
+        }
         const lc = linkCond(l);
-        const optionGate = Object.entries(bindings).reduce((text, [name, value]) => replaceLogicToken(text, name, value), route.optionGate);
+        const optionGate = bindGate(option, route.optionGate, bindings);
         const conditions = [lc, ...route.gates, optionGate].filter(Boolean);
         const conds = conditions.map((c) => `{${c}} `).join("");
         const ref = { canvas: lc ? source.id : route.canvas.id, card: lc ? card.id : option.id, ...(lc ? { link: refOf(l) } : {}) };
-        const head = option.repeat === "fallback" ? `* ${conds}->` : `${option.repeat === "sticky" ? "+" : "*"} ${conds}[${storyText(option.menuText || option.text || "…", option, bindings)}]`;
+        const choiceId = choiceTextKey(`${route.canvas.legacyId ?? route.canvas.id}.${option.id}`);
+        const choiceText = `${storyText(option.menuText || option.text || "…", option, bindings)} # id: ${choiceId}`;
+        const head = option.repeat === "fallback" ? `* ${conds}->` : `${option.repeat === "sticky" ? "+" : "*"} ${conds}[${choiceText}]`;
         const acts = [
           ...linkActions(l, card),
           ...route.actions.flatMap((item) => actionLines(item.action).map((text) => ({ text: `    ${text}`, canvas: item.canvas, card: item.card, ...(item.link ? { link: item.link } : {}) }))),
         ];
-        const optionName = option.inputs?.length ? inputStitchName(option) : stitchName(option);
-        const path = `${route.canvas === source ? optionName : `${runtimeCanvasId(project, route.canvas)}.${optionName}`}${inputCall(option, optionArgs, bindings, card)}`;
+        const optionName = option.inputs?.length || optionInput ? inputStitchName(option) : stitchName(option);
+        const path = `${route.canvas === source ? optionName : `${runtimeCanvasId(project, route.canvas)}.${optionName}`}${inputCall(option, optionLink, bindings, optionSource, optionInput)}`;
         const target = `-> ${path}`;
         if (!acts.length) return [{ text: option.repeat === "fallback" ? `${head} ${path}` : `${head} ${target}`, ...ref }];
         return [{ text: head, ...ref }, ...acts, { text: `    ${target}`, card: option.id }];
@@ -628,11 +687,11 @@ export function compileCanvas(project: Project, key: string, source: Canvas, dia
   }
   const cardInk: Record<string, string> = {};
   for (const card of order) {
-    const block: Out[] = card.inputs?.length
+    const block: Out[] = card.inputs?.length || implicitInputs.get(card.id)
       ? [
         `= ${stitchName(card)}`,
         `-> ${inputStitchName(card)}${inputCall(card)}`,
-        `= ${inputStitchName(card)}(${card.inputs.map((input) => inputParamName(card, input.name)).join(", ")})`,
+        `= ${inputStitchName(card)}(${[...(card.inputs ?? []).map((input) => inputParamName(card, input.name)), ...(implicitInputs.get(card.id) ? [inputParamName(card, "input")] : [])].join(", ")})`,
         ...body(card),
       ]
       : [`= ${stitchName(card)}`, ...body(card)];
@@ -829,15 +888,32 @@ export function buildProject(project: Project): BuildResult {
 
       .map((e) => ({ id: e.id, name: e.name, inkName: e.inkName, color: e.color, portrait: e.portrait, isPlayer: e.isPlayer })),
     lines: {},
+    choices: {},
   };
   for (const { canvas: c } of locations) {
     for (const card of c.cards) {
-      if (card.type !== "line" || !card.text?.trim()) continue;
+      if (card.type !== "line") continue;
       const address = c.legacyId ?? c.id;
-      manifest.lines[`${address}.${card.id}`] = { canvas: address, card: card.id, speaker: card.speaker, text: card.text, emotion: card.emotion };
+      const lineId = `${address}.${card.id}`;
+      if (card.text?.trim()) manifest.lines[lineId] = { canvas: address, card: card.id, speaker: card.speaker, text: card.text, emotion: card.emotion };
+      if (isPlayerCard(project, card)) manifest.choices[choiceTextKey(lineId)] = { line: lineId, canvas: address, card: card.id, text: card.menuText || card.text || "…" };
     }
   }
   files.set("manifest.json", stableStringify(manifest));
+
+  const catalog = localizationCatalog(project);
+  const sourceLocale = project.localization?.sourceLocale ?? project.settings.languages[0] ?? "ru";
+  const localeIds = new Set([...project.settings.languages.filter((locale) => locale !== sourceLocale), ...Object.keys(project.localization?.translations ?? {})]);
+  const translations = Object.fromEntries([...localeIds].sort().map((locale) => [locale, Object.fromEntries(catalog.flatMap((entry) => {
+    const value = project.localization?.translations[locale]?.[entry.key];
+    return value ? [[entry.key, value]] : [];
+  }))]));
+  files.set("localization.export.json", stableStringify({
+    version: 1,
+    sourceLocale,
+    catalog: Object.fromEntries(catalog.map(({ key, ...entry }) => [key, entry])),
+    translations,
+  }));
 
   return { files, lineMaps, canvases, diagnostics, manifest };
 }
